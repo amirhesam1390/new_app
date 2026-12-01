@@ -44,14 +44,29 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          # The ubuntu-22.04 runner image ships a full Android SDK at $ANDROID_HOME
+          # ubuntu-22.04 runner image ships a full Android SDK at $ANDROID_HOME
           SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           test -x "$SDKMANAGER"
           yes | "$SDKMANAGER" --licenses >/dev/null || true
           "$SDKMANAGER" \
             "platform-tools" \
             "platforms;android-23" \
-            "build-tools;23.0.3"
+            "build-tools;23.0.3" \
+            "ndk;16.1.4479499"
+
+      - name: Configure NDK path
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "ndk.dir=$ANDROID_HOME/ndk/16.1.4479499" >> local.properties
+
+      - name: Enable deprecated NDK integration
+        shell: bash
+        run: |
+          set -euo pipefail
+          touch gradle.properties
+          grep -q 'android.useDeprecatedNdk' gradle.properties \
+            || echo 'android.useDeprecatedNdk=true' >> gradle.properties
 
       - name: Install compatibility libraries
         run: |
