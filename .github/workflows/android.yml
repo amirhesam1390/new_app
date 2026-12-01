@@ -50,10 +50,6 @@ jobs:
             echo "android.useDeprecatedNdk=true"
             echo "org.gradle.jvmargs=-Xmx3g"
           } >> "$HOME/.gradle/gradle.properties"
-          echo "--- repo gradle.properties:"
-          cat gradle.properties 2>/dev/null || echo "(missing in checkout)"
-          echo "--- ~/.gradle/gradle.properties:"
-          cat "$HOME/.gradle/gradle.properties"
 
       - name: Verify environment
         run: |
@@ -66,17 +62,27 @@ jobs:
       - name: List build tasks
         run: |
           ./gradlew tasks --all --stacktrace -Pandroid.useDeprecatedNdk=true > tasks.log 2>&1 || { tail -80 tasks.log; exit 1; }
-          grep -E '^assemble[A-Za-z0-9]*Debug' tasks.log || true
+          echo "=== assemble tasks found ==="
+          grep -i 'assemble' tasks.log | head -60 || true
 
       - name: Pick APK task
         id: pick
         run: |
-          if grep -q '^assembleAfatDebug ' tasks.log; then
+          # اسم تسک را با یا بدون پیشوند ماژول پیدا کن و پیشوند را حذف کن
+          ALL="$(grep -oE '([A-Za-z0-9_]+:)?assemble[A-Za-z0-9]*Debug' tasks.log | sed 's/^[A-Za-z0-9_]*://' | sort -u || true)"
+          echo "Debug assemble tasks:"
+          echo "$ALL"
+          if echo "$ALL" | grep -qx 'assembleAfatDebug'; then
             TASK=assembleAfatDebug
           else
-            TASK="$(grep -oE '^assemble[A-Za-z0-9]*Debug' tasks.log | head -1 || true)"
+            TASK="$(echo "$ALL" | grep -v '^assembleDebug$' | head -1 || true)"
+            [ -n "$TASK" ] || TASK="$(echo "$ALL" | head -1 || true)"
           fi
-          [ -n "$TASK" ] || { echo "No assemble*Debug task found"; exit 1; }
+          if [ -z "$TASK" ]; then
+            echo "No assemble*Debug task found. All assemble-like lines:"
+            grep -i 'assemble' tasks.log | head -60 || true
+            exit 1
+          fi
           echo "Using task: $TASK"
           echo "task=$TASK" >> "$GITHUB_OUTPUT"
 
