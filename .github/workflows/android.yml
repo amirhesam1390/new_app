@@ -1,31 +1,24 @@
-name: Supergram Android Build
+name: Build Supergram APK
 
 on:
-  workflow_dispatch:
   push:
-    branches: [master, main]
-
-permissions:
-  contents: read
+    branches: [main, master]
+  workflow_dispatch:
 
 env:
-  # اگر بعداً خطای NDK دیدی، اسم بسته را اینجا بگذار، مثلاً "ndk;16.1.4479499"
-  NDK_PACKAGE: ""
-  # تسک مورد نظر؛ اگر وجود نداشت خودکار اولین Debug پیدا می‌شود
-  APK_TASK: "assembleFatDebug"
+  APK_TASK: assembleFatDebug
+  # در صورت نیاز به NDK در آینده، نسخه سازگار را اینجا فعال کنید:
+  # NDK_PACKAGE: "ndk;21.4.7075529"
 
 jobs:
   build:
-    name: Build Supergram APK
-    runs-on: ubuntu-22.04
-    timeout-minutes: 90
-
+    runs-on: ubuntu-latest
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
 
       - name: Set up Java 17 (sdkmanager only)
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
@@ -40,7 +33,7 @@ jobs:
           "$SDKMANAGER" --install "${PKGS[@]}"
 
       - name: Set up Java 8 (Gradle 2.11)
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '8'
@@ -48,10 +41,7 @@ jobs:
       - name: Configure Gradle properties
         run: |
           mkdir -p "$HOME/.gradle"
-          {
-            echo "android.useDeprecatedNdk=true"
-            echo "org.gradle.jvmargs=-Xmx3g"
-          } >> "$HOME/.gradle/gradle.properties"
+          { echo "android.useDeprecatedNdk=true"; echo "org.gradle.jvmargs=-Xmx3g"; } >> "$HOME/.gradle/gradle.properties"
 
       - name: Create CI-only google-services.json (dummy, not committed)
         run: |
@@ -107,9 +97,28 @@ jobs:
               "client": clients,
               "configuration_version": "1"
           }
-          json.dump(data, open("TMessagesProj/google-services.json", "w"), indent=2)
+          with open("TMessagesProj/google-services.json", "w") as fh:
+              json.dump(data, fh, indent=2)
+          print("dummy google-services.json written (CI only, NOT committed)")
           PY
-          echo "created TMessagesProj/google-services.json (CI only)"
+
+      # ---- FIX اصلی: تزریق APP_ID / APP_HASH از GitHub Secrets ----
+      - name: Inject APP_ID / APP_HASH into BuildVars.java
+        env:
+          APP_ID: ${{ secrets.APP_ID }}
+          APP_HASH: ${{ secrets.APP_HASH }}
+        run: |
+          BV="TMessagesProj/src/main/java/ir/supergram/messenger/BuildVars.java"
+          [ -f "$BV" ] || { echo "::error::$BV not found"; exit 1; }
+          if [ -z "$APP_ID" ] || [ -z "$APP_HASH" ]; then
+            echo "::error::Secrets APP_ID / APP_HASH not set."
+            echo "Add them: Repo > Settings > Secrets and variables > Actions > New repository secret"
+            exit 1
+          fi
+          sed -i -E "s/APP_ID *= *;|APP_ID *= *[0-9]+;/APP_ID = ${APP_ID};/" "$BV"
+          sed -i -E "s/APP_HASH *= *;|APP_HASH *= *\"[^\"]*\";/APP_HASH = \"${APP_HASH}\";/" "$BV"
+          echo "----- BuildVars.java (APP lines) -----"
+          grep -n "APP_ID\|APP_HASH" "$BV"
 
       - name: Verify environment
         run: |
@@ -128,17 +137,38 @@ jobs:
         run: |
           ALL="$(grep -oE '([A-Za-z0-9_]+:)?assemble[A-Za-z0-9]*Debug' tasks.log | sed 's/^[A-Za-z0-9_]*://' | sort -u || true)"
           echo "Debug assemble tasks:"; echo "$ALL"
-          if echo "$ALL" | grep -qx "$APK_TASK"; then
-            TASK="$APK_TASK"
-          else
-            TASK="$(echo "$ALL" | grep -v '^assembleDebug$' | head -1 || true)"
-          fi
+          if echo "$ALL" | grep -qx "$APK_TASK"; then TASK="$APK_TASK";
+          else TASK="$(echo "$ALL" | grep -v '^assembleDebug$' | head -1 || true)"; fi
           [ -n "$TASK" ] || { echo "No assemble*Debug task found"; exit 1; }
           echo "Using task: $TASK"
           echo "task=$TASK" >> "$GITHUB_OUTPUT"
 
       - name: Build APK
-        run: ./gradlew "${{ steps.pick.outputs.task }}" --stacktrace -Pandroid.useDeprecatedNdk=true > build.log 2>&1 || { grep -n -i "error\|FAILURE\|What went wrong" build.log | head -40; echo "----- tail -120 -----"; tail -120 build.log; exit 1; }
+        run: |
+          ./gradlew "${{ steps.pick.outputs.task }}" --stacktrace -Pandroid.useDeprecatedNdk=true > build.log 2>&1 || {
+            echo "===== first errors ====="
+            grep -n -i -m 30 "error:\|FAILURE\|What went wrong" build.log
+            echo "===== tail -120 ====="
+            tail -120 build.log
+            exit 1
+          }
+
+      - name: Locate APK
+        id: apk
+        run: |
+          APK_PATH="$(find TMessagesProj -name '*.apk' -path '*outputs*' | sort | head -1)"
+          [ -n "$APK_PATH" ] || { echo "No APK produced"; tail -80 build.log; exit 1; }
+          echo "APK: $APK_PATH"
+          ls -lh "$APK_PATH"
+          echo "apk_path=$APK_PATH" >> "$GITHUB_OUTPUT"
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: supergram-apk
+          path: ${{ steps.apk.outputs.apk_path }}
+          if-no-files-found: error
+          retention-days: 14
 
       - name: Upload build logs
         if: always()
@@ -148,13 +178,4 @@ jobs:
           path: |
             tasks.log
             build.log
-          if-no-files-found: ignore
           retention-days: 7
-
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: Supergram-Debug-APK
-          path: '**/build/outputs/apk/**/*.apk'
-          if-no-files-found: error
-          retention-days: 14
