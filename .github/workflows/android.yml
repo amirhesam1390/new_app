@@ -47,19 +47,49 @@ jobs:
           distribution: temurin
           java-version: '8'
 
-      # ---- FIX: keystore ساینینگ debug در ریپو نیست؛ در CI تولید می‌شود ----
-      - name: Generate CI debug keystore
+      # ---- FIX: keystore ساینینگ debug در ریپو نیست؛ با پسوردهای داخل build.gradle ساخته می‌شود ----
+      - name: Generate CI debug keystore (match build.gradle)
         env:
-          STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD || 'android' }}
-          KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD || 'android' }}
-          KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS || 'androiddebugkey' }}
+          STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
         run: |
+          BG=TMessagesProj/build.gradle
+          [ -f "$BG" ] || { echo "::error::$BG not found"; exit 1; }
+          VALS=$(python3 - <<'PY'
+          import re
+          bg = open('TMessagesProj/build.gradle', errors='ignore').read()
+          props = {}
+          for gp in ['gradle.properties', 'TMessagesProj/gradle.properties']:
+              try:
+                  for line in open(gp, errors='ignore'):
+                      m = re.match(r'\s*([A-Za-z_][\w.]*)\s*=\s*(.*)', line)
+                      if m:
+                          props[m.group(1)] = m.group(2).strip().strip('"\'')
+              except OSError:
+                  pass
+          def get(kw, default):
+              m = re.search(kw + r'\s+(?:"([^"]+)"|\'([^\']+)\'|([A-Za-z_]\w*))', bg)
+              if not m:
+                  return default
+              v = m.group(1) or m.group(2) or props.get(m.group(3), default)
+              return v or default
+          print(get('storePassword', 'android'))
+          print(get('keyPassword', 'android'))
+          print(get('keyAlias', 'androiddebugkey'))
+          PY
+          )
+          SP=$(printf '%s\n' "$VALS" | sed -n 1p)
+          KP=$(printf '%s\n' "$VALS" | sed -n 2p)
+          KA=$(printf '%s\n' "$VALS" | sed -n 3p)
+          SP="${STORE_PASSWORD:-$SP}"; KP="${KEY_PASSWORD:-$KP}"; KA="${KEY_ALIAS:-$KA}"
+          echo "Using alias: $KA (passwords hidden)"
           mkdir -p TMessagesProj/config
           rm -f TMessagesProj/config/release.keystore
           keytool -genkeypair -v \
             -keystore TMessagesProj/config/release.keystore \
-            -storepass "$STORE_PASSWORD" -keypass "$KEY_PASSWORD" \
-            -alias "$KEY_ALIAS" -keyalg RSA -keysize 2048 -validity 10000 \
+            -storepass "$SP" -keypass "$KP" -alias "$KA" \
+            -keyalg RSA -keysize 2048 -validity 10000 \
             -dname "CN=Android Debug,O=Android,C=US"
           echo "keystore generated"
 
