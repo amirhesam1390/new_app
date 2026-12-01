@@ -884,46 +884,16 @@ void Datacenter::aesIgeEncryption(uint8_t *buffer, uint8_t *key, uint8_t *iv, bo
 
 int32_t Datacenter::selectPublicKey(std::vector<int64_t> &fingerprints) {
     if (serverPublicKeys.empty()) {
-        serverPublicKeys.push_back("-----BEGIN RSA PUBLIC KEY-----\n"
-                                           "MIIBCgKCAQEAwVACPi9w23mF3tBkdZz+zwrzKOaaQdr01vAbU4E1pvkfj4sqDsm6\n"
-                                           "lyDONS789sVoD/xCS9Y0hkkC3gtL1tSfTlgCMOOul9lcixlEKzwKENj1Yz/s7daS\n"
-                                           "an9tqw3bfUV/nqgbhGX81v/+7RFAEd+RwFnK7a+XYl9sluzHRyVVaTTveB2GazTw\n"
-                                           "Efzk2DWgkBluml8OREmvfraX3bkHZJTKX4EQSjBbbdJ2ZXIsRrYOXfaA+xayEGB+\n"
-                                           "8hdlLmAjbCVfaigxX0CDqWeR1yFL9kwd9P0NsZRPsmoqVwMbMu7mStFai6aIhc3n\n"
-                                           "Slv8kg9qv1m6XHVQY3PnEw+QQtqSIXklHwIDAQAB\n"
-                                           "-----END RSA PUBLIC KEY-----");
-        serverPublicKeysFingerprints.push_back(0xc3b42b026ce86b21LL);
-
-        serverPublicKeys.push_back("-----BEGIN RSA PUBLIC KEY-----\n"
-                                           "MIIBCgKCAQEAxq7aeLAqJR20tkQQMfRn+ocfrtMlJsQ2Uksfs7Xcoo77jAid0bRt\n"
-                                           "ksiVmT2HEIJUlRxfABoPBV8wY9zRTUMaMA654pUX41mhyVN+XoerGxFvrs9dF1Ru\n"
-                                           "vCHbI02dM2ppPvyytvvMoefRoL5BTcpAihFgm5xCaakgsJ/tH5oVl74CdhQw8J5L\n"
-                                           "xI/K++KJBUyZ26Uba1632cOiq05JBUW0Z2vWIOk4BLysk7+U9z+SxynKiZR3/xdi\n"
-                                           "XvFKk01R3BHV+GUKM2RYazpS/P8v7eyKhAbKxOdRcFpHLlVwfjyM1VlDQrEZxsMp\n"
-                                           "NTLYXb6Sce1Uov0YtNx5wEowlREH1WOTlwIDAQAB\n"
-                                           "-----END RSA PUBLIC KEY-----");
-        serverPublicKeysFingerprints.push_back(0x9a996a1db11c729bLL);
-
-        serverPublicKeys.push_back("-----BEGIN RSA PUBLIC KEY-----\n"
-                                           "MIIBCgKCAQEAsQZnSWVZNfClk29RcDTJQ76n8zZaiTGuUsi8sUhW8AS4PSbPKDm+\n"
-                                           "DyJgdHDWdIF3HBzl7DHeFrILuqTs0vfS7Pa2NW8nUBwiaYQmPtwEa4n7bTmBVGsB\n"
-                                           "1700/tz8wQWOLUlL2nMv+BPlDhxq4kmJCyJfgrIrHlX8sGPcPA4Y6Rwo0MSqYn3s\n"
-                                           "g1Pu5gOKlaT9HKmE6wn5Sut6IiBjWozrRQ6n5h2RXNtO7O2qCDqjgB2vBxhV7B+z\n"
-                                           "hRbLbCmW0tYMDsvPpX5M8fsO05svN+lKtCAuz1leFns8piZpptpSCFn7bWxiA9/f\n"
-                                           "x5x17D7pfah3Sy2pA+NDXyzSlGcKdaUmwQIDAQAB\n"
-                                           "-----END RSA PUBLIC KEY-----");
-        serverPublicKeysFingerprints.push_back(0xb05b2a6f70cdea78LL);
-
-        serverPublicKeys.push_back("-----BEGIN RSA PUBLIC KEY-----\n"
-                                           "MIIBCgKCAQEAwqjFW0pi4reKGbkc9pK83Eunwj/k0G8ZTioMMPbZmW99GivMibwa\n"
-                                           "xDM9RDWabEMyUtGoQC2ZcDeLWRK3W8jMP6dnEKAlvLkDLfC4fXYHzFO5KHEqF06i\n"
-                                           "qAqBdmI1iBGdQv/OQCBcbXIWCGDY2AsiqLhlGQfPOI7/vvKc188rTriocgUtoTUc\n"
-                                           "/n/sIUzkgwTqRyvWYynWARWzQg0I9olLBBC2q5RQJJlnYXZwyTL3y9tdb7zOHkks\n"
-                                           "WV9IMQmZmyZh/N7sMbGWQpt4NMchGpPGeJ2e5gHBjDnlIf2p1yZOYeUYrdbwcS0t\n"
-                                           "UiggS4UeE8TzIuXFQxw7fzEIlmhIaq3FnwIDAQAB\n"
-                                           "-----END RSA PUBLIC KEY-----");
-        serverPublicKeysFingerprints.push_back(0x71e025b6c76033e3LL);
-    }
+                serverPublicKeys.emplace_back(R"RSA(-----BEGIN RSA PUBLIC KEY-----
+MIIBCgKCAQEA0bKOHXzRsKte8UjTBuMCDaCRqxctmOtcHoY9zg91jr4grGTJMZtg
+sQYAUHE6RoiHursj4HFYSezLT1GkXlJ+CGti5Juvc3lk4/VmJ49kvEk+jujwgA25
+XA4lgMuXj3Epg/uk5HM5T+nmv1UbOEVdpz4z/oAuRLi3MoACFprEblQdAYAAw0Rr
+h4Xqlc94AUX5PtM1lZo34LvmSeUIM2q2LeLm5+qVKuBOct7OFJ5Gw2LSrkKYi7Lt
+y+OlSIPar3dFc9RoggDZdAWjCEgHzfKIsnETO8rzdUrk5SQXWwe597JoQc3uDEuK
+kSBVXDMaKh2Rp7pHb0VsjJMtWJ322Kk7pwIDAQAB
+-----END RSA PUBLIC KEY-----)RSA");
+                serverPublicKeysFingerprints.push_back((uint64_t)0x9336d27d3478f022ULL);
+            }
 
     size_t count1 = fingerprints.size();
     size_t count2 = serverPublicKeysFingerprints.size();

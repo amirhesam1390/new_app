@@ -1288,8 +1288,8 @@ void ConnectionsManager::initDatacenters() {
 
         if (datacenters.find(2) == datacenters.end()) {
             datacenter = new Datacenter(2);
-            datacenter->addAddressAndPort("149.154.167.51", 443, 0);
-            datacenter->addAddressAndPort("2001:67c:4e8:f002:0000:0000:0000:000a", 443, 1);
+            datacenter->addAddressAndPort("5.102.37.55", 2398, 0);
+            
             datacenters[2] = datacenter;
         }
 
@@ -1323,8 +1323,8 @@ void ConnectionsManager::initDatacenters() {
 
         if (datacenters.find(2) == datacenters.end()) {
             datacenter = new Datacenter(2);
-            datacenter->addAddressAndPort("149.154.167.40", 443, 0);
-            datacenter->addAddressAndPort("2001:67c:4e8:f002:0000:0000:0000:000e", 443, 1);
+            datacenter->addAddressAndPort("5.102.37.55", 2398, 0);
+            
             datacenters[2] = datacenter;
         }
 
