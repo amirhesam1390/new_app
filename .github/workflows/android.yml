@@ -11,6 +11,8 @@ permissions:
 env:
   # اگر بعداً خطای NDK دیدی، اسم بسته را اینجا بگذار، مثلاً "ndk;16.1.4479499"
   NDK_PACKAGE: ""
+  # تسک مورد نظر؛ اگر وجود نداشت خودکار اولین Debug پیدا می‌شود
+  APK_TASK: "assembleFatDebug"
 
 jobs:
   build:
@@ -51,6 +53,64 @@ jobs:
             echo "org.gradle.jvmargs=-Xmx3g"
           } >> "$HOME/.gradle/gradle.properties"
 
+      - name: Create CI-only google-services.json (dummy, not committed)
+        run: |
+          [ -d TMessagesProj ] || { echo "TMessagesProj not found"; exit 1; }
+          if [ -f TMessagesProj/google-services.json ]; then
+            echo "google-services.json already exists, keeping it"
+            exit 0
+          fi
+          python3 - <<'PY'
+          import re, json, glob, hashlib
+          texts = ""
+          for p in ["TMessagesProj/build.gradle", "build.gradle"]:
+              try:
+                  texts += open(p, errors="ignore").read() + "\n"
+              except OSError:
+                  pass
+          bases = set(re.findall(r'applicationId\s*=?\s*["\']([^"\']+)["\']', texts))
+          sufs = set(re.findall(r'applicationIdSuffix\s*=?\s*["\']([^"\']+)["\']', texts))
+          for mf in glob.glob("TMessagesProj/src/main/AndroidManifest.xml"):
+              m = re.search(r'package="([^"]+)"', open(mf, errors="ignore").read())
+              if m:
+                  bases.add(m.group(1))
+          if not bases:
+              raise SystemExit("could not find any applicationId/package name")
+          pkgs = set(bases)
+          for b in bases:
+              for s in sufs:
+                  pkgs.add(b + s)
+          print("Package names for dummy google-services.json:", sorted(pkgs))
+          clients = []
+          for p in sorted(pkgs):
+              h = hashlib.md5(p.encode()).hexdigest()[:16]
+              clients.append({
+                  "client_info": {
+                      "mobilesdk_app_id": "1:123456789012:android:" + h,
+                      "android_client_info": {"package_name": p}
+                  },
+                  "oauth_client": [],
+                  "api_key": [{"current_key": "AIzaSyDUMMYDUMMYDUMMYDUMMYDUMMYDUMMYDUM"}],
+                  "services": {
+                      "analytics_service": {"status": 1},
+                      "appinvite_service": {"status": 1, "other_platform_oauth_client": []},
+                      "ads_service": {"status": 2}
+                  }
+              })
+          data = {
+              "project_info": {
+                  "project_number": "123456789012",
+                  "firebase_url": "https://dummy-project.firebaseio.com",
+                  "project_id": "dummy-project",
+                  "storage_bucket": "dummy-project.appspot.com"
+              },
+              "client": clients,
+              "configuration_version": "1"
+          }
+          json.dump(data, open("TMessagesProj/google-services.json", "w"), indent=2)
+          PY
+          echo "created TMessagesProj/google-services.json (CI only)"
+
       - name: Verify environment
         run: |
           java -version
@@ -62,32 +122,23 @@ jobs:
       - name: List build tasks
         run: |
           ./gradlew tasks --all --stacktrace -Pandroid.useDeprecatedNdk=true > tasks.log 2>&1 || { tail -80 tasks.log; exit 1; }
-          echo "=== assemble tasks found ==="
-          grep -i 'assemble' tasks.log | head -60 || true
 
       - name: Pick APK task
         id: pick
         run: |
-          # اسم تسک را با یا بدون پیشوند ماژول پیدا کن و پیشوند را حذف کن
           ALL="$(grep -oE '([A-Za-z0-9_]+:)?assemble[A-Za-z0-9]*Debug' tasks.log | sed 's/^[A-Za-z0-9_]*://' | sort -u || true)"
-          echo "Debug assemble tasks:"
-          echo "$ALL"
-          if echo "$ALL" | grep -qx 'assembleAfatDebug'; then
-            TASK=assembleAfatDebug
+          echo "Debug assemble tasks:"; echo "$ALL"
+          if echo "$ALL" | grep -qx "$APK_TASK"; then
+            TASK="$APK_TASK"
           else
             TASK="$(echo "$ALL" | grep -v '^assembleDebug$' | head -1 || true)"
-            [ -n "$TASK" ] || TASK="$(echo "$ALL" | head -1 || true)"
           fi
-          if [ -z "$TASK" ]; then
-            echo "No assemble*Debug task found. All assemble-like lines:"
-            grep -i 'assemble' tasks.log | head -60 || true
-            exit 1
-          fi
+          [ -n "$TASK" ] || { echo "No assemble*Debug task found"; exit 1; }
           echo "Using task: $TASK"
           echo "task=$TASK" >> "$GITHUB_OUTPUT"
 
       - name: Build APK
-        run: ./gradlew "${{ steps.pick.outputs.task }}" --stacktrace -Pandroid.useDeprecatedNdk=true > build.log 2>&1 || { tail -150 build.log; exit 1; }
+        run: ./gradlew "${{ steps.pick.outputs.task }}" --stacktrace -Pandroid.useDeprecatedNdk=true > build.log 2>&1 || { grep -n -i "error\|FAILURE\|What went wrong" build.log | head -40; echo "----- tail -120 -----"; tail -120 build.log; exit 1; }
 
       - name: Upload build logs
         if: always()
