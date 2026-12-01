@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 env:
-  # اگر بعداً خطای NDK دیدی اسم بسته را اینجا بگذار، مثلاً "ndk;16.1.4479499"
+  # اگر بعداً خطای NDK دیدی، اسم بسته را اینجا بگذار، مثلاً "ndk;16.1.4479499"
   NDK_PACKAGE: ""
 
 jobs:
@@ -43,6 +43,18 @@ jobs:
           distribution: temurin
           java-version: '8'
 
+      - name: Configure Gradle properties
+        run: |
+          mkdir -p "$HOME/.gradle"
+          {
+            echo "android.useDeprecatedNdk=true"
+            echo "org.gradle.jvmargs=-Xmx3g"
+          } >> "$HOME/.gradle/gradle.properties"
+          echo "--- repo gradle.properties:"
+          cat gradle.properties 2>/dev/null || echo "(missing in checkout)"
+          echo "--- ~/.gradle/gradle.properties:"
+          cat "$HOME/.gradle/gradle.properties"
+
       - name: Verify environment
         run: |
           java -version
@@ -50,11 +62,10 @@ jobs:
           ./gradlew --version
           echo "ANDROID_HOME=$ANDROID_HOME"
           echo "ANDROID_NDK_HOME=${ANDROID_NDK_HOME:-}"
-          ls "$ANDROID_HOME/ndk" 2>/dev/null || true
 
       - name: List build tasks
         run: |
-          ./gradlew tasks --all --stacktrace > tasks.log 2>&1 || { tail -80 tasks.log; exit 1; }
+          ./gradlew tasks --all --stacktrace -Pandroid.useDeprecatedNdk=true > tasks.log 2>&1 || { tail -80 tasks.log; exit 1; }
           grep -E '^assemble[A-Za-z0-9]*Debug' tasks.log || true
 
       - name: Pick APK task
@@ -70,7 +81,7 @@ jobs:
           echo "task=$TASK" >> "$GITHUB_OUTPUT"
 
       - name: Build APK
-        run: ./gradlew "${{ steps.pick.outputs.task }}" --stacktrace > build.log 2>&1 || { tail -150 build.log; exit 1; }
+        run: ./gradlew "${{ steps.pick.outputs.task }}" --stacktrace -Pandroid.useDeprecatedNdk=true > build.log 2>&1 || { tail -150 build.log; exit 1; }
 
       - name: Upload build logs
         if: always()
