@@ -3,23 +3,26 @@ name: Supergram Android Build
 on:
   workflow_dispatch:
   push:
-    branches:
-      - master
-      - main
+    branches: [master, main]
 
 permissions:
   contents: read
+
+env:
+  # اگر بعداً خطای NDK دیدی اسم بسته را اینجا بگذار، مثلاً "ndk;16.1.4479499"
+  NDK_PACKAGE: ""
 
 jobs:
   build:
     name: Build Supergram APK
     runs-on: ubuntu-22.04
+    timeout-minutes: 90
 
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
 
-      - name: Set up Java 17 for Android SDK
+      - name: Set up Java 17 (sdkmanager only)
         uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -27,26 +30,14 @@ jobs:
 
       - name: Install Android SDK packages
         run: |
-          echo "ANDROID_HOME=$ANDROID_HOME"
-          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f | head -1)"
+          [ -x "$SDKMANAGER" ] || { echo "sdkmanager not found"; exit 1; }
+          yes | "$SDKMANAGER" --licenses > /dev/null || true
+          PKGS=("platform-tools" "platforms;android-23" "build-tools;23.0.3")
+          if [ -n "$NDK_PACKAGE" ]; then PKGS+=("$NDK_PACKAGE"); fi
+          "$SDKMANAGER" --install "${PKGS[@]}"
 
-          if [ ! -x "$SDKMANAGER" ]; then
-            SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f | head -1)"
-          fi
-
-          if [ -z "$SDKMANAGER" ] || [ ! -x "$SDKMANAGER" ]; then
-            echo "ERROR: sdkmanager not found"
-            exit 1
-          fi
-
-          yes | "$SDKMANAGER" --licenses || true
-
-          "$SDKMANAGER" --install \
-            "platform-tools" \
-            "platforms;android-23" \
-            "build-tools;23.0.3"
-
-      - name: Set up Java 8 for legacy Gradle
+      - name: Set up Java 8 (Gradle 2.11)
         uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -57,12 +48,40 @@ jobs:
           java -version
           chmod +x gradlew
           ./gradlew --version
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          echo "ANDROID_NDK_HOME=${ANDROID_NDK_HOME:-}"
+          ls "$ANDROID_HOME/ndk" 2>/dev/null || true
 
-      - name: List available build tasks
-        run: ./gradlew tasks --all
+      - name: List build tasks
+        run: |
+          ./gradlew tasks --all --stacktrace > tasks.log 2>&1 || { tail -80 tasks.log; exit 1; }
+          grep -E '^assemble[A-Za-z0-9]*Debug' tasks.log || true
+
+      - name: Pick APK task
+        id: pick
+        run: |
+          if grep -q '^assembleAfatDebug ' tasks.log; then
+            TASK=assembleAfatDebug
+          else
+            TASK="$(grep -oE '^assemble[A-Za-z0-9]*Debug' tasks.log | head -1 || true)"
+          fi
+          [ -n "$TASK" ] || { echo "No assemble*Debug task found"; exit 1; }
+          echo "Using task: $TASK"
+          echo "task=$TASK" >> "$GITHUB_OUTPUT"
 
       - name: Build APK
-        run: ./gradlew assembleAfatDebug --stacktrace
+        run: ./gradlew "${{ steps.pick.outputs.task }}" --stacktrace > build.log 2>&1 || { tail -150 build.log; exit 1; }
+
+      - name: Upload build logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-logs
+          path: |
+            tasks.log
+            build.log
+          if-no-files-found: ignore
+          retention-days: 7
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
