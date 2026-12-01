@@ -27,16 +27,16 @@ android {
     signingConfigs {
         debug {
             storeFile file("config/release.keystore")
-            storePassword ""
-            keyAlias ""
-            keyPassword ""
+            storePassword System.getenv("GAPIRA_KEYSTORE_PASSWORD")
+            keyAlias System.getenv("GAPIRA_KEY_ALIAS")
+            keyPassword System.getenv("GAPIRA_KEY_PASSWORD")
         }
 
         release {
             storeFile file("config/release.keystore")
-            storePassword ""
-            keyAlias ""
-            keyPassword ""
+            storePassword System.getenv("GAPIRA_KEYSTORE_PASSWORD")
+            keyAlias System.getenv("GAPIRA_KEY_ALIAS")
+            keyPassword System.getenv("GAPIRA_KEY_PASSWORD")
         }
     }
 

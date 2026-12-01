@@ -1,160 +1,115 @@
-name: Supergram Android Build
+name: GAPIRA Android Build
 
 on:
-  workflow_dispatch:
   push:
-    branches: [master, main]
+    branches:
+      - master
+      - main
+  workflow_dispatch:
 
 permissions:
   contents: read
 
-env:
-  # اگر بعداً خطای NDK دیدی، اسم بسته را اینجا بگذار، مثلاً "ndk;16.1.4479499"
-  NDK_PACKAGE: ""
-  # تسک مورد نظر؛ اگر وجود نداشت خودکار اولین Debug پیدا می‌شود
-  APK_TASK: "assembleFatDebug"
-
 jobs:
   build:
-    name: Build Supergram APK
     runs-on: ubuntu-22.04
     timeout-minutes: 90
+
+    env:
+      GAPIRA_KEYSTORE_PASSWORD: ${{ secrets.GAPIRA_KEYSTORE_PASSWORD }}
+      GAPIRA_KEY_ALIAS: ${{ secrets.GAPIRA_KEY_ALIAS }}
+      GAPIRA_KEY_PASSWORD: ${{ secrets.GAPIRA_KEY_PASSWORD }}
 
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
 
-      - name: Set up Java 17 (sdkmanager only)
+      - name: Check signing secrets
+        shell: bash
+        run: |
+          set -e
+          test -n "$GAPIRA_KEYSTORE_PASSWORD"
+          test -n "$GAPIRA_KEY_ALIAS"
+          test -n "$GAPIRA_KEY_PASSWORD"
+          test -n "${{ secrets.GAPIRA_KEYSTORE_BASE64 }}"
+          echo "Signing secrets are configured."
+
+      - name: Set up Java 17 for Android SDK
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      - name: Install Android SDK packages
-        run: |
-          SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -name sdkmanager -type f | head -1)"
-          [ -x "$SDKMANAGER" ] || { echo "sdkmanager not found"; exit 1; }
-          yes | "$SDKMANAGER" --licenses > /dev/null || true
-          PKGS=("platform-tools" "platforms;android-23" "build-tools;23.0.3")
-          if [ -n "$NDK_PACKAGE" ]; then PKGS+=("$NDK_PACKAGE"); fi
-          "$SDKMANAGER" --install "${PKGS[@]}"
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
 
-      - name: Set up Java 8 (Gradle 2.11)
+      - name: Install Android SDK packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | head -n 1)"
+          test -n "$SDKMANAGER"
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
+          "$SDKMANAGER" \
+            "platform-tools" \
+            "platforms;android-23" \
+            "build-tools;23.0.3"
+
+      - name: Install compatibility libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libc6-i386 lib32z1 lib32stdc++6 lib32gcc-s1
+
+      - name: Set up Java 8 for legacy Gradle
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '8'
 
-      - name: Configure Gradle properties
+      - name: Restore GAPIRA signing key
+        shell: bash
+        env:
+          KEY_BASE64: ${{ secrets.GAPIRA_KEYSTORE_BASE64 }}
         run: |
-          mkdir -p "$HOME/.gradle"
-          {
-            echo "android.useDeprecatedNdk=true"
-            echo "org.gradle.jvmargs=-Xmx3g"
-          } >> "$HOME/.gradle/gradle.properties"
+          set -euo pipefail
+          mkdir -p TMessagesProj/config
+          printf '%s' "$KEY_BASE64" |
+            base64 --decode > TMessagesProj/config/release.keystore
+          test -s TMessagesProj/config/release.keystore
+          chmod 600 TMessagesProj/config/release.keystore
 
-      - name: Create CI-only google-services.json (dummy, not committed)
+      - name: Build GAPIRA APK
+        shell: bash
         run: |
-          [ -d TMessagesProj ] || { echo "TMessagesProj not found"; exit 1; }
-          if [ -f TMessagesProj/google-services.json ]; then
-            echo "google-services.json already exists, keeping it"
-            exit 0
-          fi
-          python3 - <<'PY'
-          import re, json, glob, hashlib
-          texts = ""
-          for p in ["TMessagesProj/build.gradle", "build.gradle"]:
-              try:
-                  texts += open(p, errors="ignore").read() + "\n"
-              except OSError:
-                  pass
-          bases = set(re.findall(r'applicationId\s*=?\s*["\']([^"\']+)["\']', texts))
-          sufs = set(re.findall(r'applicationIdSuffix\s*=?\s*["\']([^"\']+)["\']', texts))
-          for mf in glob.glob("TMessagesProj/src/main/AndroidManifest.xml"):
-              m = re.search(r'package="([^"]+)"', open(mf, errors="ignore").read())
-              if m:
-                  bases.add(m.group(1))
-          if not bases:
-              raise SystemExit("could not find any applicationId/package name")
-          pkgs = set(bases)
-          for b in bases:
-              for s in sufs:
-                  pkgs.add(b + s)
-          print("Package names for dummy google-services.json:", sorted(pkgs))
-          clients = []
-          for p in sorted(pkgs):
-              h = hashlib.md5(p.encode()).hexdigest()[:16]
-              clients.append({
-                  "client_info": {
-                      "mobilesdk_app_id": "1:123456789012:android:" + h,
-                      "android_client_info": {"package_name": p}
-                  },
-                  "oauth_client": [],
-                  "api_key": [{"current_key": "AIzaSyDUMMYDUMMYDUMMYDUMMYDUMMYDUMMYDUM"}],
-                  "services": {
-                      "analytics_service": {"status": 1},
-                      "appinvite_service": {"status": 1, "other_platform_oauth_client": []},
-                      "ads_service": {"status": 2}
-                  }
-              })
-          data = {
-              "project_info": {
-                  "project_number": "123456789012",
-                  "firebase_url": "https://dummy-project.firebaseio.com",
-                  "project_id": "dummy-project",
-                  "storage_bucket": "dummy-project.appspot.com"
-              },
-              "client": clients,
-              "configuration_version": "1"
-          }
-          json.dump(data, open("TMessagesProj/google-services.json", "w"), indent=2)
-          PY
-          echo "created TMessagesProj/google-services.json (CI only)"
+          set -o pipefail
+          chmod +x ./gradlew
+          ./gradlew assembleFatDebug \
+            --stacktrace \
+            --console=plain \
+            --no-daemon 2>&1 | tee build.log
 
-      - name: Verify environment
+      - name: Find APK
+        if: success()
+        shell: bash
         run: |
-          java -version
-          chmod +x gradlew
-          ./gradlew --version
-          echo "ANDROID_HOME=$ANDROID_HOME"
-          echo "ANDROID_NDK_HOME=${ANDROID_NDK_HOME:-}"
-
-      - name: List build tasks
-        run: |
-          ./gradlew tasks --all --stacktrace -Pandroid.useDeprecatedNdk=true > tasks.log 2>&1 || { tail -80 tasks.log; exit 1; }
-
-      - name: Pick APK task
-        id: pick
-        run: |
-          ALL="$(grep -oE '([A-Za-z0-9_]+:)?assemble[A-Za-z0-9]*Debug' tasks.log | sed 's/^[A-Za-z0-9_]*://' | sort -u || true)"
-          echo "Debug assemble tasks:"; echo "$ALL"
-          if echo "$ALL" | grep -qx "$APK_TASK"; then
-            TASK="$APK_TASK"
-          else
-            TASK="$(echo "$ALL" | grep -v '^assembleDebug$' | head -1 || true)"
-          fi
-          [ -n "$TASK" ] || { echo "No assemble*Debug task found"; exit 1; }
-          echo "Using task: $TASK"
-          echo "task=$TASK" >> "$GITHUB_OUTPUT"
-
-      - name: Build APK
-        run: ./gradlew "${{ steps.pick.outputs.task }}" --stacktrace -Pandroid.useDeprecatedNdk=true > build.log 2>&1 || { grep -n -i "error\|FAILURE\|What went wrong" build.log | head -40; echo "----- tail -120 -----"; tail -120 build.log; exit 1; }
-
-      - name: Upload build logs
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: build-logs
-          path: |
-            tasks.log
-            build.log
-          if-no-files-found: ignore
-          retention-days: 7
+          find . -type f -name '*.apk' \
+            -path '*/build/outputs/apk/*' -print
 
       - name: Upload APK
+        if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: Supergram-Debug-APK
+          name: GAPIRA-Android-APK
           path: '**/build/outputs/apk/**/*.apk'
           if-no-files-found: error
           retention-days: 14
+
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: GAPIRA-Build-Logs
+          path: build.log
+          if-no-files-found: warn
+          retention-days: 7
