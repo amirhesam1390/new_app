@@ -47,6 +47,22 @@ jobs:
           distribution: temurin
           java-version: '8'
 
+      # ---- FIX: keystore ساینینگ debug در ریپو نیست؛ در CI تولید می‌شود ----
+      - name: Generate CI debug keystore
+        env:
+          STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD || 'android' }}
+          KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD || 'android' }}
+          KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS || 'androiddebugkey' }}
+        run: |
+          mkdir -p TMessagesProj/config
+          rm -f TMessagesProj/config/release.keystore
+          keytool -genkeypair -v \
+            -keystore TMessagesProj/config/release.keystore \
+            -storepass "$STORE_PASSWORD" -keypass "$KEY_PASSWORD" \
+            -alias "$KEY_ALIAS" -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=Android Debug,O=Android,C=US"
+          echo "keystore generated"
+
       - name: Configure Gradle properties
         run: |
           mkdir -p "$HOME/.gradle"
